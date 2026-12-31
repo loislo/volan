@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Волан</title>
+<style>
+:root{color-scheme:dark;--bg:#14161a;--card:#1e2127;--line:#343943;--text:#eceef2;--dim:#a3a9b5;--accent:#ffb454}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
+main{max-width:480px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+h1{font-size:24px;margin:0;flex:1}
+h2{font-size:15px;margin:0 0 10px;color:var(--dim);font-weight:600}
+section{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px}
+button,input[type=text]{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+button{cursor:pointer}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#1b1405;font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.main{width:100%;background:var(--accent);border-color:var(--accent);color:#1b1405;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid button{padding:10px 4px;font-size:15px}
+label.row{display:block;margin-top:14px}
+label.row:first-of-type{margin-top:0}
+.row span{display:flex;justify-content:space-between}
+output{color:var(--dim);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:32px;margin:2px 0 0;accent-color:var(--accent)}
+.colors{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+input[type=color]{width:56px;height:44px;padding:3px;border:1px solid var(--line);border-radius:10px;background:none}
+#msg{color:var(--dim);margin:10px 0 0}
+#panel[inert]{opacity:.4}
+.name{display:flex;gap:8px}.name input{flex:1;min-width:0}
+</style>
+<main>
+<header><h1 id="title">Волан</h1><button id="on" aria-pressed="false" hidden>Включена</button></header>
+<section id="link"><button class="main" id="connect">Подключить лампу</button><p id="msg" role="status">Нажмите кнопку и выберите лампу в списке.</p></section>
+<div id="panel" inert>
+<section><h2>Режим</h2><div class="grid" id="mode"></div></section>
+<section><h2>Направление</h2><div class="grid" id="dir"></div></section>
+<section id="sliders"></section>
+<section><h2>Цвета</h2>
+<div class="grid" id="ncol" style="grid-template-columns:repeat(4,1fr)"></div><div class="colors" id="cols"></div></section>
+<section><h2>Имя лампы</h2><form class="name" id="nameForm"><input type="text" id="name" maxlength="16" pattern="[A-Za-z0-9 _\-]+" aria-label="Имя лампы" title="Латинские буквы, цифры, пробел, дефис" autocomplete="off"><button>Сохранить</button></form></section>
+<button id="reset">Вернуть начальные настройки</button>
+</div>
+</main>
+<script>
+const uuid = n => `7a1e000${n}-5f92-4d3c-9b50-2d564f4c414e`;
+const MODES = {wave:'Волна', ring:'Кольцо', comet:'Комета', spin:'Маяк', fill:'Заполнение', stars:'Звёзды', breathe:'Дыхание', rainbow:'Радуга', solid:'Ровный'};
+const DIRS = {up:'Вверх', down:'Вниз', bounce:'Туда-обратно'};
+const HAS_DIR = ['wave','ring','comet','spin','fill','rainbow'], HAS_LEN = ['wave','comet','spin','fill','stars'];
+const num = x => String(x).replace('.', ',');
+// ключ: подпись, от, до, шаг, показать, ползунок->значение, значение->ползунок
+const same = x => +x, SL = {
+  bright: ['Яркость', 0, 100, 1, v => Math.max(1, Math.round(v / 2.55)) + ' %', x => Math.max(1, Math.round(255 * (x / 100) ** 2)), v => 100 * Math.sqrt(v / 255)],
+  speed: ['Скорость', 0, 100, 1, v => num(v) + ' в секунду', x => +(0.2 * 150 ** (x / 100)).toFixed(1), v => 100 * Math.log(v / 0.2) / Math.log(150)],
+  len: ['Длина волны', 2, 6, 0.5, v => num(v), same, same],
+  cycle: ['Смена цвета', 0, 60, 1, v => v ? 'круг за ' + num(v) + ' с' : 'не меняется', same, same],
+  spread: ['Переход цвета по высоте', 0, 3, 0.1, v => v ? 'кругов: ' + num(v) : 'один цвет', same, same],
+};
+const $ = id => document.getElementById(id);
+let rx, st = null, fresh = null, queue = new Map(), busy = false, held = null;
+
+function buttons(box, map, pick) {
+  for (const [k, t] of Object.entries(map)) {
+    const b = document.createElement('button');
+    b.textContent = t; b.dataset.k = k; b.onclick = () => pick(k);
+    $(box).append(b);
+  }
+}
+const mark = (box, k) => { for (const b of $(box).children) b.setAttribute('aria-pressed', b.dataset.k === String(k)); };
+buttons('mode', MODES, k => set('mode', k));
+buttons('dir', DIRS, k => set('dir', k));
+buttons('ncol', {0:'Радуга', 1:'Один', 2:'Два', 3:'Три'}, n => {
+  if (n === '0') return set('colors', 'rainbow');
+  const have = st.colors === 'rainbow' ? [] : st.colors.split(',');
+  set('colors', [...have, ...['#ff8c1a', '#2060ff', '#ff2060'].slice(have.length)].slice(0, n).join(','));
+});
+for (const [k, [t, lo, hi, step]] of Object.entries(SL)) {
+  const l = document.createElement('label');
+  l.className = 'row'; l.id = 'row-' + k;
+  l.innerHTML = `<span>${t}<output id="o-${k}"></output></span><input type="range" id="i-${k}" min="${lo}" max="${hi}" step="${step}">`;
+  $('sliders').append(l);
+  const i = l.querySelector('input');
+  i.oninput = () => { held = k; set(k, SL[k][5](i.value)); };
+  i.onchange = () => { held = null; show(); };
+}
+$('on').onclick = () => send(st.on ? 'off' : 'on', '');
+$('reset').onclick = () => send('reset', '');
+$('nameForm').onsubmit = e => { e.preventDefault(); if ($('name').value.trim()) set('name', $('name').value.trim()); $('name').blur(); };
+
+function set(k, v) { st[k] = v; draw(); send(k, v); }
+
+function draw() {
+  $('title').textContent = st.name;
+  $('on').hidden = false; $('on').setAttribute('aria-pressed', !!st.on); $('on').textContent = st.on ? 'Включена' : 'Выключена';
+  mark('mode', st.mode); mark('dir', st.dir);
+  $('dir').parentElement.hidden = !HAS_DIR.includes(st.mode);
+  $('row-len').hidden = !HAS_LEN.includes(st.mode);
+  $('row-speed').hidden = st.mode === 'solid';
+  for (const [k, d] of Object.entries(SL)) {
+    if (held !== k) $('i-' + k).value = d[6](st[k]);
+    $('o-' + k).textContent = d[4](st[k]);
+  }
+  const c = st.colors === 'rainbow' ? [] : st.colors.split(',');
+  mark('ncol', c.length);
+  const box = $('cols');
+  if (box.children.length !== c.length) {
+    box.replaceChildren(...c.map((_, n) => {
+      const i = document.createElement('input');
+      i.type = 'color'; i.setAttribute('aria-label', 'Цвет ' + (n + 1));
+      i.oninput = () => set('colors', [...box.children].map(x => x.value).join(','));
+      return i;
+    }));
+  }
+  c.forEach((v, n) => { if (document.activeElement !== box.children[n]) box.children[n].value = v; });
+  if (document.activeElement !== $('name')) $('name').value = st.name;
+}
+
+// Запись по одной: пока идёт предыдущая, для каждой настройки помним только последнее значение
+async function send(k, v) {
+  queue.delete(k); queue.set(k, v);
+  if (busy) return;
+  busy = true;
+  try {
+    while (queue.size && rx) {
+      const [key, val] = queue.entries().next().value;
+      queue.delete(key);
+      await rx.writeValueWithResponse(new TextEncoder().encode(`${key} ${val}`.trim() + '\n'));
+    }
+  } catch (e) { $('msg').textContent = 'Команда не дошла: ' + e.message; }
+  busy = false;
+  show();
+}
+
+// Ответ лампы показываем, когда ничего не двигают и не отправляют: иначе старый ответ сдвинет ползунок
+function show() {
+  if (!fresh || held || busy) return;
+  st = fresh; fresh = null; draw();
+  $('panel').inert = false; $('link').hidden = true;
+}
+
+function lost() {
+  rx = null; held = null; fresh = null; queue.clear();
+  $('panel').inert = true; $('on').hidden = true; $('link').hidden = false;
+  $('msg').textContent = 'Связь прервалась. Подключите лампу ещё раз.';
+}
+
+$('connect').onclick = async () => {
+  let dev;
+  try {
+    dev = await navigator.bluetooth.requestDevice({filters: [{services: [uuid(1)]}]});
+    $('msg').textContent = 'Подключаюсь…';
+    dev.ongattserverdisconnected = lost;
+    const service = await (await dev.gatt.connect()).getPrimaryService(uuid(1));
+    const tx = await service.getCharacteristic(uuid(3));
+    const w = await service.getCharacteristic(uuid(2));
+    let text = '';
+    const dec = new TextDecoder();
+    tx.oncharacteristicvaluechanged = e => {
+      text += dec.decode(e.target.value, {stream: true});
+      const lines = text.split('\n'); text = lines.pop();
+      for (const l of lines) {
+        try { fresh = JSON.parse(l); } catch { continue; }
+        show();
+      }
+    };
+    rx = w;
+    await tx.startNotifications();       // лампа сразу присылает настройки
+  } catch (e) {
+    if (e.name === 'NotFoundError') $('msg').textContent = 'Лампа не выбрана. Если её нет в списке, проверьте питание и не подключён ли к ней другой телефон.';
+    else { dev?.gatt.disconnect(); $('msg').textContent = 'Не получилось подключиться: ' + e.message; }
+  }
+};
+if (!navigator.bluetooth) {
+  $('connect').disabled = true;
+  $('msg').textContent = 'Этот браузер не умеет Bluetooth. Откройте страницу в Chrome на Android или компьютере. Safari на iPhone не подойдёт.';
+}
+</script>
+</html>
