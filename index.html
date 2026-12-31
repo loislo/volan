@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Волан</title>
+<title>Volan lamp</title>
 <style>
 :root{color-scheme:dark;--bg:#14161a;--card:#1e2127;--line:#343943;--text:#eceef2;--dim:#a3a9b5;--accent:#ffb454}
 *{box-sizing:border-box}
@@ -31,31 +31,30 @@ input[type=color]{width:56px;height:44px;padding:3px;border:1px solid var(--line
 .name{display:flex;gap:8px}.name input{flex:1;min-width:0}
 </style>
 <main>
-<header><h1 id="title">Волан</h1><button id="on" aria-pressed="false" hidden>Включена</button></header>
-<section id="link"><button class="main" id="connect">Подключить лампу</button><p id="msg" role="status">Нажмите кнопку и выберите лампу в списке.</p></section>
+<header><h1 id="title">Volan</h1><button id="on" aria-pressed="false" hidden>On</button></header>
+<section id="link"><button class="main" id="connect">Connect lamp</button><p id="msg" role="status">Press the button and pick your lamp from the list.</p></section>
 <div id="panel" inert>
-<section><h2>Режим</h2><div class="grid" id="mode"></div></section>
-<section><h2>Направление</h2><div class="grid" id="dir"></div></section>
+<section><h2>Mode</h2><div class="grid" id="mode"></div></section>
+<section><h2>Direction</h2><div class="grid" id="dir"></div></section>
 <section id="sliders"></section>
-<section><h2>Цвета</h2>
+<section><h2>Colors</h2>
 <div class="grid" id="ncol" style="grid-template-columns:repeat(4,1fr)"></div><div class="colors" id="cols"></div></section>
-<section><h2>Имя лампы</h2><form class="name" id="nameForm"><input type="text" id="name" maxlength="16" pattern="[A-Za-z0-9 _\-]+" aria-label="Имя лампы" title="Латинские буквы, цифры, пробел, дефис" autocomplete="off"><button>Сохранить</button></form></section>
-<button id="reset">Вернуть начальные настройки</button>
+<section><h2>Lamp name</h2><form class="name" id="nameForm"><input type="text" id="name" maxlength="16" pattern="[A-Za-z0-9 _\-]+" aria-label="Lamp name" title="Letters, digits, spaces, hyphens" autocomplete="off"><button>Save</button></form></section>
+<button id="reset">Restore defaults</button>
 </div>
 </main>
 <script>
 const uuid = n => `7a1e000${n}-5f92-4d3c-9b50-2d564f4c414e`;
-const MODES = {wave:'Волна', ring:'Кольцо', comet:'Комета', spin:'Маяк', fill:'Заполнение', stars:'Звёзды', breathe:'Дыхание', rainbow:'Радуга', solid:'Ровный'};
-const DIRS = {up:'Вверх', down:'Вниз', bounce:'Туда-обратно'};
+const MODES = {wave:'Wave', ring:'Ring', comet:'Comet', spin:'Lighthouse', fill:'Fill', stars:'Stars', breathe:'Breathe', rainbow:'Rainbow', solid:'Solid'};
+const DIRS = {up:'Up', down:'Down', bounce:'Back and forth'};
 const HAS_DIR = ['wave','ring','comet','spin','fill','rainbow'], HAS_LEN = ['wave','comet','spin','fill','stars'];
-const num = x => String(x).replace('.', ',');
 // ключ: подпись, от, до, шаг, показать, ползунок->значение, значение->ползунок
 const same = x => +x, SL = {
-  bright: ['Яркость', 0, 100, 1, v => Math.max(1, Math.round(v / 2.55)) + ' %', x => Math.max(1, Math.round(255 * (x / 100) ** 2)), v => 100 * Math.sqrt(v / 255)],
-  speed: ['Скорость', 0, 100, 1, v => num(v) + ' в секунду', x => +(0.2 * 150 ** (x / 100)).toFixed(1), v => 100 * Math.log(v / 0.2) / Math.log(150)],
-  len: ['Длина волны', 2, 6, 0.5, v => num(v), same, same],
-  cycle: ['Смена цвета', 0, 60, 1, v => v ? 'круг за ' + num(v) + ' с' : 'не меняется', same, same],
-  spread: ['Переход цвета по высоте', 0, 3, 0.1, v => v ? 'кругов: ' + num(v) : 'один цвет', same, same],
+  bright: ['Brightness', 0, 100, 1, v => Math.max(1, Math.round(v / 2.55)) + '%', x => Math.max(1, Math.round(255 * (x / 100) ** 2)), v => 100 * Math.sqrt(v / 255)],
+  speed: ['Speed', 0, 100, 1, v => v + ' LEDs/s', x => +(0.2 * 150 ** (x / 100)).toFixed(1), v => 100 * Math.log(v / 0.2) / Math.log(150)],
+  len: ['Length', 2, 6, 0.5, v => v + ' LEDs', same, same],
+  cycle: ['Color cycle', 0, 60, 1, v => v ? v + ' s' : 'off', same, same],
+  spread: ['Color change along height', 0, 3, 0.1, v => v ? v + '×' : 'off', same, same],
 };
 const $ = id => document.getElementById(id);
 let rx, st = null, fresh = null, queue = new Map(), busy = false, held = null;
@@ -70,7 +69,7 @@ function buttons(box, map, pick) {
 const mark = (box, k) => { for (const b of $(box).children) b.setAttribute('aria-pressed', b.dataset.k === String(k)); };
 buttons('mode', MODES, k => set('mode', k));
 buttons('dir', DIRS, k => set('dir', k));
-buttons('ncol', {0:'Радуга', 1:'Один', 2:'Два', 3:'Три'}, n => {
+buttons('ncol', {0:'Rainbow', 1:'One', 2:'Two', 3:'Three'}, n => {
   if (n === '0') return set('colors', 'rainbow');
   const have = st.colors === 'rainbow' ? [] : st.colors.split(',');
   set('colors', [...have, ...['#ff8c1a', '#2060ff', '#ff2060'].slice(have.length)].slice(0, n).join(','));
@@ -92,7 +91,7 @@ function set(k, v) { st[k] = v; draw(); send(k, v); }
 
 function draw() {
   $('title').textContent = st.name;
-  $('on').hidden = false; $('on').setAttribute('aria-pressed', !!st.on); $('on').textContent = st.on ? 'Включена' : 'Выключена';
+  $('on').hidden = false; $('on').setAttribute('aria-pressed', !!st.on); $('on').textContent = st.on ? 'On' : 'Off';
   mark('mode', st.mode); mark('dir', st.dir);
   $('dir').parentElement.hidden = !HAS_DIR.includes(st.mode);
   $('row-len').hidden = !HAS_LEN.includes(st.mode);
@@ -107,7 +106,7 @@ function draw() {
   if (box.children.length !== c.length) {
     box.replaceChildren(...c.map((_, n) => {
       const i = document.createElement('input');
-      i.type = 'color'; i.setAttribute('aria-label', 'Цвет ' + (n + 1));
+      i.type = 'color'; i.setAttribute('aria-label', 'Color ' + (n + 1));
       i.oninput = () => set('colors', [...box.children].map(x => x.value).join(','));
       return i;
     }));
@@ -127,7 +126,7 @@ async function send(k, v) {
       queue.delete(key);
       await rx.writeValueWithResponse(new TextEncoder().encode(`${key} ${val}`.trim() + '\n'));
     }
-  } catch (e) { $('msg').textContent = 'Команда не дошла: ' + e.message; }
+  } catch (e) { $('msg').textContent = 'Command failed: ' + e.message; }
   busy = false;
   show();
 }
@@ -142,14 +141,14 @@ function show() {
 function lost() {
   rx = null; held = null; fresh = null; queue.clear();
   $('panel').inert = true; $('on').hidden = true; $('link').hidden = false;
-  $('msg').textContent = 'Связь прервалась. Подключите лампу ещё раз.';
+  $('msg').textContent = 'Connection lost. Connect the lamp again.';
 }
 
 $('connect').onclick = async () => {
   let dev;
   try {
     dev = await navigator.bluetooth.requestDevice({filters: [{services: [uuid(1)]}]});
-    $('msg').textContent = 'Подключаюсь…';
+    $('msg').textContent = 'Connecting…';
     dev.ongattserverdisconnected = lost;
     const service = await (await dev.gatt.connect()).getPrimaryService(uuid(1));
     const tx = await service.getCharacteristic(uuid(3));
@@ -167,13 +166,13 @@ $('connect').onclick = async () => {
     rx = w;
     await tx.startNotifications();       // лампа сразу присылает настройки
   } catch (e) {
-    if (e.name === 'NotFoundError') $('msg').textContent = 'Лампа не выбрана. Если её нет в списке, проверьте питание и не подключён ли к ней другой телефон.';
-    else { dev?.gatt.disconnect(); $('msg').textContent = 'Не получилось подключиться: ' + e.message; }
+    if (e.name === 'NotFoundError') $('msg').textContent = 'No lamp selected. If it is not in the list, check that it has power and is close to you.';
+    else { dev?.gatt.disconnect(); $('msg').textContent = 'Could not connect: ' + e.message; }
   }
 };
 if (!navigator.bluetooth) {
   $('connect').disabled = true;
-  $('msg').textContent = 'Этот браузер не умеет Bluetooth. Откройте страницу в Chrome на Android или компьютере. Safari на iPhone не подойдёт.';
+  $('msg').textContent = 'This browser has no Bluetooth support. Open this page in Chrome on Android or on a computer. iPhone browsers will not work.';
 }
 </script>
 </html>
