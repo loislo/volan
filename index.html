@@ -12,7 +12,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 h1{font-size:24px;margin:0;flex:1}
 h2{font-size:15px;margin:0 0 10px;color:var(--dim);font-weight:600}
 section{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px}
-button,input[type=text]{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+button,input[type=text],input[type=time]{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
 button{cursor:pointer}
 button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#1b1405;font-weight:600}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -28,6 +28,8 @@ input[type=range]{width:100%;height:32px;margin:2px 0 0;accent-color:var(--accen
 input[type=color]{width:56px;height:44px;padding:3px;border:1px solid var(--line);border-radius:10px;background:none}
 #msg{color:var(--dim);margin:10px 0 0}
 #panel[inert]{opacity:.4}
+.times{display:flex;gap:12px;margin-top:12px}.times label{flex:1;color:var(--dim)}.times input{width:100%;margin-top:4px;color:var(--text)}
+.hint{color:var(--dim);font-size:14px;margin:12px 0 0}
 .name{display:flex;gap:8px}.name input{flex:1;min-width:0}
 </style>
 <main>
@@ -39,6 +41,9 @@ input[type=color]{width:56px;height:44px;padding:3px;border:1px solid var(--line
 <section id="sliders"></section>
 <section><h2>Colors</h2>
 <div class="grid" id="ncol" style="grid-template-columns:repeat(4,1fr)"></div><div class="colors" id="cols"></div></section>
+<section><h2>Schedule</h2><button id="sched" aria-pressed="false">Off</button>
+<div class="times"><label>Turn on at<input type="time" id="from" required></label><label>Turn off at<input type="time" id="to" required></label></div>
+<p class="hint">Repeats every day. The lamp takes the time from this device. After a power cut it stays on until you open this page and connect again.</p></section>
 <section><h2>Lamp name</h2><form class="name" id="nameForm"><input type="text" id="name" maxlength="16" pattern="[A-Za-z0-9 _\-]+" aria-label="Lamp name" title="Letters, digits, spaces, hyphens" autocomplete="off"><button>Save</button></form></section>
 <button id="reset">Restore defaults</button>
 </div>
@@ -84,10 +89,17 @@ for (const [k, [t, lo, hi, step]] of Object.entries(SL)) {
   i.onchange = () => { held = null; show(); };
 }
 $('on').onclick = () => send(st.on ? 'off' : 'on', '');
+$('sched').onclick = () => set('sched', st.sched ? 0 : 1, 'schedule', st.sched ? 'off' : 'on');
+for (const id of ['from', 'to']) $(id).onchange = () => {
+  const a = $('from').value, b = $('to').value;
+  if (!a || !b || a === b) return;
+  st.from = a; st.to = b;
+  set('sched', 1, 'schedule', a + '-' + b);
+};
 $('reset').onclick = () => send('reset', '');
 $('nameForm').onsubmit = e => { e.preventDefault(); if ($('name').value.trim()) set('name', $('name').value.trim()); $('name').blur(); };
 
-function set(k, v) { st[k] = v; draw(); send(k, v); }
+function set(k, v, cmd = k, arg = v) { st[k] = v; draw(); send(cmd, arg); }
 
 function draw() {
   $('title').textContent = st.name;
@@ -112,6 +124,8 @@ function draw() {
     }));
   }
   c.forEach((v, n) => { if (document.activeElement !== box.children[n]) box.children[n].value = v; });
+  $('sched').setAttribute('aria-pressed', !!st.sched); $('sched').textContent = st.sched ? 'On every day' : 'Off';
+  for (const id of ['from', 'to']) if (document.activeElement !== $(id)) $(id).value = st[id];
   if (document.activeElement !== $('name')) $('name').value = st.name;
 }
 
@@ -165,6 +179,7 @@ $('connect').onclick = async () => {
     };
     rx = w;
     await tx.startNotifications();       // лампа сразу присылает настройки
+    send('time', new Date().toTimeString().slice(0, 8));   // своих часов у лампы нет
   } catch (e) {
     if (e.name === 'NotFoundError') $('msg').textContent = 'No lamp selected. If it is not in the list, check that it has power and is close to you.';
     else { dev?.gatt.disconnect(); $('msg').textContent = 'Could not connect: ' + e.message; }
